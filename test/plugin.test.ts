@@ -96,6 +96,42 @@ describe("plugin wiring", () => {
     await cleanup?.()
   })
 
+  test("creates the advisor session in the primary session directory", async () => {
+    const { ctx } = baseContext({ model: "test/model" })
+    let resolveCreated: (value: any) => void = () => undefined
+    const created = new Promise<any>((resolve) => {
+      resolveCreated = resolve
+    })
+
+    ctx.session.create = async (input: any) => {
+      resolveCreated(input)
+      return { id: "ses_advisor" }
+    }
+    ctx.session.get = async ({ sessionID }: any) =>
+      sessionID === "ses_advisor"
+        ? { id: "ses_advisor" }
+        : {
+            id: "ses_primary",
+            title: "Primary",
+            location: { directory: "/tmp/advisor-test/project" },
+            model: { providerID: "test", id: "model" },
+          }
+    ctx.session.context = async () => [
+      { id: "m1", type: "user", text: "do the work" },
+      { id: "m2", type: "assistant", content: [{ type: "text", text: "done" }] },
+    ]
+    ctx.event = {
+      subscribe: async function* () {
+        yield { type: "session.step.ended", data: { sessionID: "ses_primary", finish: "stop" } }
+      },
+    }
+
+    const cleanup = await plugin.setup(ctx)
+    const input = await created
+    expect(input.location).toEqual({ directory: "/tmp/advisor-test/project" })
+    await cleanup?.()
+  })
+
   test("advise is rejected outside an advisor session", async () => {
     const { ctx, tools } = baseContext({})
     const cleanup = await plugin.setup(ctx)

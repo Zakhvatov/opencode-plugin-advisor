@@ -98,7 +98,10 @@ All options are optional except `model`, which falls back to the primary session
 | `initialReplay` | `20` | Messages replayed when the cursor starts or a transcript is rewritten. |
 | `debug` | `false` | Log advisor lifecycle to the OpenCode server log. |
 
-Set `ADVISOR_DEBUG_FILE=/absolute/path.log` to mirror debug lines into a file (useful for headless runs and tests).
+With `debug: true`, lifecycle lines are appended to
+`~/.local/share/opencode/opencode-plugin-advisor.log`
+(`$XDG_STATE_HOME/opencode/opencode-plugin-advisor.log` when `XDG_STATE_HOME` is set).
+Set `ADVISOR_DEBUG_FILE=/absolute/path.log` to use another file.
 
 ## Watching the right things: `WATCHDOG.md`
 
@@ -149,6 +152,35 @@ The prompt asks for quality; the guard makes it load-bearing:
 - Duplicates at equal or lower severity are dropped; a strictly higher severity is a real escalation.
 - Non-blockers are limited per review. A concern can displace a pending nit from the same review; a blocker is never rate-limited.
 - Every rejected note receives a truthful acknowledgment in the advisor's tool result.
+
+## Where to see the result
+
+1. **The primary transcript.** A delivered note appears as
+   `<advisory severity="...">` inside a synthetic message. A `concern` or `blocker`
+   steers into the running turn; a `nit` can wait in the inbox until the next user
+   message.
+2. **`/advisor` or `/advisor status`.** Shows the model, cadence, reviews in this
+   run, last review time, advisor session id, pending notes, last error, and the
+   debug log path.
+3. **The advisor session.** Every primary session gets a real session named
+   `[advisor] <primary title>` in the same project. Open it in the session picker,
+   or from a shell:
+   ```sh
+   opencode session list
+   opencode session export <advisor-session-id>
+   ```
+   It contains the reviewed deltas, the advisor's tool calls, and its reasoning.
+4. **The debug log.** With `debug: true`:
+   ```sh
+   tail -f ~/.local/share/opencode/opencode-plugin-advisor.log
+   ```
+   Look for `created advisor session`, `accepted <severity> note`,
+   `delivered ... note(s)`, and `review failed`.
+
+Timing: `reviewMode: "turn"` starts a review after each assistant step. The advisor
+turn itself is one model call plus a few read-only tool calls, usually a few seconds
+to half a minute; `reviewTimeoutMs` (default 120s) bounds it. A review that finds
+nothing is silent by design, so the advisor session is the place to confirm it ran.
 
 ## Commands
 

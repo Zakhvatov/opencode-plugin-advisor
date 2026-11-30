@@ -1,5 +1,6 @@
-import { mkdirSync, appendFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { appendFileSync, mkdirSync } from "node:fs"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
 import {
   highestSeverity,
   parseModelSelector,
@@ -44,6 +45,13 @@ function messageOf(error: unknown): string {
   return String(error)
 }
 
+function defaultDebugFile(): string {
+  const base = process.env.XDG_STATE_HOME
+    ? join(process.env.XDG_STATE_HOME, "opencode")
+    : join(homedir(), ".local", "share", "opencode")
+  return join(base, "opencode-plugin-advisor.log")
+}
+
 export interface RuntimeHooks {
   /** Called when a note is accepted, for TUI/debug surfaces. */
   onNote?: (note: string, severity: Severity) => void
@@ -69,7 +77,7 @@ export class AdvisorRuntime {
     this.config = config
     this.warnings = warnings
     this.#hooks = hooks
-    this.#debugFile = process.env.ADVISOR_DEBUG_FILE
+    this.#debugFile = process.env.ADVISOR_DEBUG_FILE ?? (config.debug ? defaultDebugFile() : undefined)
   }
 
   get ctx(): any {
@@ -194,6 +202,7 @@ export class AdvisorRuntime {
       lines.push("No review has run for this session yet.")
     }
     if (this.warnings.length > 0) lines.push(`Config warnings: ${this.warnings.join("; ")}`)
+    if (this.#debugFile) lines.push(`Debug log: ${this.#debugFile}`)
     return lines.join("\n")
   }
 
@@ -492,6 +501,7 @@ export class AdvisorRuntime {
         await this.#ctx.session.create({
           title: `[advisor] ${primary?.title ?? state.id}`,
           model,
+          ...(state.directory ? { location: { directory: state.directory } } : {}),
           metadata: {
             advisor: true,
             primaryID: state.id,
