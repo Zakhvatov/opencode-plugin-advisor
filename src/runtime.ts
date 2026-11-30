@@ -277,6 +277,13 @@ export class AdvisorRuntime {
         return false
       }
       state.directory = info.location?.directory ?? state.directory
+      const metadata = info.metadata ?? {}
+      if (metadata.advisor === true || metadata.plugin === "opencode-plugin-advisor") {
+        // Advisor sessions are top-level, so they survive a server restart
+        // outside the in-memory advisor map. Never watch one as a primary.
+        state.skipped = true
+        return false
+      }
       const agent = info.agent
       if (agent === "compaction" || agent === "title" || agent === "summary") {
         state.skipped = true

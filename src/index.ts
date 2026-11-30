@@ -107,6 +107,25 @@ export default Plugin.define({
       console.warn(`[opencode-advisor] could not register the /advisor command: ${String(error)}`)
     }
 
+    // Fallback for clients that do not dispatch plugin slash commands: a
+    // literal `/advisor ...` message is handled here and rewritten into a
+    // one-shot reply, instead of letting the model interpret "advisor".
+    await ctx.session.hook("prompt", async (event: any) => {
+      const text = String(event.prompt?.text ?? "").trim()
+      const match = /^\/advisor(?:\s+(\S+))?\s*$/i.exec(text)
+      if (!match) return
+
+      const arg = (match[1] ?? "status").toLowerCase()
+      let result: string
+      if (arg === "on") result = await runtime.toggle(event.sessionID, true)
+      else if (arg === "off") result = await runtime.toggle(event.sessionID, false)
+      else if (arg === "status") result = runtime.status(event.sessionID)
+      else result = `Unknown advisor command "${arg}".\n\n${runtime.status(event.sessionID)}`
+
+      event.prompt.text = `[advisor] This command was already handled by the plugin. Do not use tools. Reply with exactly the following text:\n\n${result}`
+      event.metadata = { ...(event.metadata ?? {}), advisorCommandHandled: true }
+    })
+
     await ctx.session.hook("context", (event: any) => {
       const tools = event.tools ?? {}
       if (runtime.isAdvisorSession(event.sessionID)) {
@@ -124,6 +143,20 @@ export default Plugin.define({
         const keep = new Set([...config.tools, "advise"])
         for (const name of Object.keys(tools)) {
           if (!keep.has(name)) delete tools[name]
+        }
+        return
+      }
+
+      const handled = Array.isArray(event.messages)
+        ? event.messages.some((message: any) => message?.metadata?.advisorCommandHandled === true)
+        : false
+      if (handled) {
+        for (const name of Object.keys(tools)) delete tools[name]
+        if (Array.isArray(event.system)) {
+          event.system.push({
+            type: "text",
+            text: "The user's advisor command was already handled by the plugin. Do not use tools. Reply with exactly the supplied result.",
+          })
         }
         return
       }

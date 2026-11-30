@@ -96,6 +96,64 @@ describe("plugin wiring", () => {
     await cleanup?.()
   })
 
+  test("prompt hook handles a literal /advisor command and marks the message", async () => {
+    const { ctx, hooks } = baseContext({})
+    const cleanup = await plugin.setup(ctx)
+    const promptHook = hooks.find((hook) => hook.name === "prompt")!
+    const event: any = { sessionID: "ses_primary", prompt: { text: "/advisor on" }, metadata: {} }
+
+    await promptHook.callback(event)
+
+    expect(event.prompt.text).toContain("handled by the plugin")
+    expect(event.prompt.text).toContain("enabled")
+    expect(event.metadata.advisorCommandHandled).toBe(true)
+    await cleanup?.()
+  })
+
+  test("context hook removes tools for a handled advisor command", async () => {
+    const { ctx, hooks } = baseContext({})
+    const cleanup = await plugin.setup(ctx)
+    const contextHook = hooks.find((hook) => hook.name === "context")!
+    const event: any = {
+      sessionID: "ses_primary",
+      system: [],
+      messages: [{ metadata: { advisorCommandHandled: true } }],
+      tools: { read: {}, shell: {} },
+      options: {},
+    }
+
+    await contextHook.callback(event)
+    expect(Object.keys(event.tools)).toEqual([])
+    expect(event.system.length).toBe(1)
+    await cleanup?.()
+  })
+
+  test("does not watch a persisted advisor session as a primary after a restart", async () => {
+    const { ctx } = baseContext({ model: "test/model" })
+    let created = false
+    ctx.session.get = async () => ({
+      id: "ses_old_advisor",
+      title: "[advisor] old",
+      metadata: { advisor: true, plugin: "opencode-plugin-advisor" },
+      location: { directory: "/tmp/advisor-test" },
+      model: { providerID: "test", id: "model" },
+    })
+    ctx.session.create = async () => {
+      created = true
+      return { id: "ses_new" }
+    }
+    ctx.event = {
+      subscribe: async function* () {
+        yield { type: "session.step.ended", data: { sessionID: "ses_old_advisor", finish: "stop" } }
+      },
+    }
+
+    const cleanup = await plugin.setup(ctx)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(created).toBe(false)
+    await cleanup?.()
+  })
+
   test("creates the advisor session in the primary session directory", async () => {
     const { ctx } = baseContext({ model: "test/model" })
     let resolveCreated: (value: any) => void = () => undefined
