@@ -83,14 +83,16 @@ describe("plugin wiring", () => {
     const command = commands.find((item) => item.name === "advisor")!
 
     await command.execute({ sessionID: "ses_primary", prompt: { text: "status" } })
-    expect(synthetics.at(-1).text).toContain("Advisor: on")
+    expect(synthetics.at(-1).description).toContain("Advisor: on")
+    expect(synthetics.at(-1).text).not.toContain("Advisor:")
+    expect(synthetics.at(-1).resume).toBe(false)
 
     await command.execute({ sessionID: "ses_primary", prompt: { text: "off" } })
-    expect(synthetics.at(-1).text).toContain("disabled")
+    expect(synthetics.at(-1).description).toContain("disabled")
     expect(shared().disabled.has("ses_primary")).toBe(true)
 
     await command.execute({ sessionID: "ses_primary", prompt: { text: "on" } })
-    expect(synthetics.at(-1).text).toContain("enabled")
+    expect(synthetics.at(-1).description).toContain("enabled")
     expect(shared().disabled.has("ses_primary")).toBe(false)
 
     await cleanup?.()
@@ -104,8 +106,8 @@ describe("plugin wiring", () => {
 
     await promptHook.callback(event)
 
-    expect(event.prompt.text).toContain("handled by the plugin")
     expect(event.prompt.text).toContain("enabled")
+    expect(event.prompt.text).not.toContain("Reply with exactly")
     expect(event.metadata.advisorCommandHandled).toBe(true)
     await cleanup?.()
   })
@@ -117,7 +119,7 @@ describe("plugin wiring", () => {
     const event: any = {
       sessionID: "ses_primary",
       system: [],
-      messages: [{ metadata: { advisorCommandHandled: true } }],
+      messages: [{ role: "user", metadata: { advisorCommandHandled: true } }],
       tools: { read: {}, shell: {} },
       options: {},
     }
@@ -125,6 +127,29 @@ describe("plugin wiring", () => {
     await contextHook.callback(event)
     expect(Object.keys(event.tools)).toEqual([])
     expect(event.system.length).toBe(1)
+    expect(event.system[0].text).toContain("Reply with exactly")
+    await cleanup?.()
+  })
+
+  test("context hook keeps tools after the next user turn", async () => {
+    const { ctx, hooks } = baseContext({})
+    const cleanup = await plugin.setup(ctx)
+    const contextHook = hooks.find((hook) => hook.name === "context")!
+    const event: any = {
+      sessionID: "ses_primary",
+      system: [],
+      messages: [
+        { role: "user", metadata: { advisorCommandHandled: true } },
+        { role: "assistant", content: [] },
+        { role: "user", metadata: {} },
+      ],
+      tools: { read: {}, shell: {} },
+      options: {},
+    }
+
+    await contextHook.callback(event)
+    expect(Object.keys(event.tools).sort()).toEqual(["read", "shell"])
+    expect(event.system.length).toBe(0)
     await cleanup?.()
   })
 

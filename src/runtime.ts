@@ -181,12 +181,34 @@ export class AdvisorRuntime {
     return "Advisor enabled for this session."
   }
 
+  /** One-line summary, safe to show as a transcript notice row. */
+  summary(sessionID: string): string {
+    const registry = shared()
+    const state = registry.states.get(sessionID)
+    const enabled = !registry.disabled.has(sessionID)
+    const parts = [
+      `Advisor: ${enabled ? "on" : "off"}`,
+      `${this.config.reviewMode}/${this.config.reviewInterval}`,
+    ]
+    if (state) {
+      parts.push(`reviews ${state.reviewsSinceUser}/${this.config.maxReviewsPerRun}`)
+      if (state.lastReviewAt) parts.push(`last ${new Date(state.lastReviewAt).toISOString().slice(11, 16)}Z`)
+      if (state.pending.length > 0) parts.push(`pending ${state.pending.length}`)
+      if (state.lastError) parts.push(`error: ${state.lastError}`)
+    } else {
+      parts.push("no reviews yet")
+    }
+    if (this.config.tools.length > 0) parts.push(this.config.tools.join(", "))
+    return parts.join(" · ")
+  }
+
   status(sessionID: string): string {
     const registry = shared()
     const state = registry.states.get(sessionID)
     const enabled = !registry.disabled.has(sessionID)
     const lines = [
       `Advisor: ${enabled ? "on" : "off"}`,
+      `Scope: this session only (off resets when the OpenCode service restarts)`,
       `Model: ${this.config.model ?? "primary session model"}`,
       `Cadence: ${this.config.reviewMode}, every ${this.config.reviewInterval} update(s)`,
       `Tools: ${this.config.tools.join(", ") || "(none)"}`,
@@ -352,6 +374,16 @@ export class AdvisorRuntime {
       initialReplay: this.config.initialReplay,
     })
 
+    // A /advisor command turn is a plugin-generated echo, not real work. Do
+    // not review it: otherwise the advisor answers the user's status request
+    // with its own notes and can wake the session again. Return without
+    // committing, so a throttled batch keeps its unreviewed work instead of
+    // being silently skipped.
+    const lastUser = Array.isArray(messages)
+      ? [...messages].reverse().find((message: any) => message?.type === "user")
+      : undefined
+    if (lastUser?.metadata?.advisorCommandHandled === true) return
+
     if (batch.userCount > 0) {
       state.resumeArmed = true
       state.reviewsSinceUser = 0
@@ -449,6 +481,10 @@ export class AdvisorRuntime {
     const ordered = [...notes].sort((a, b) => severityRank(b.severity) - severityRank(a.severity))
     const max = highestSeverity(ordered)
     const text = ordered.map((note) => formatAdvisoryBlock(note.note, note.severity)).join("\n")
+    // OpenCode's TUI renders a synthetic message as a single notice line built
+    // from `description`; `text` reaches the model only. Put the notes in
+    // `description` so the user actually sees what the advisor said.
+    const visible = ordered.map((note) => `[${note.severity}] ${note.note}`).join("\n")
 
     const mayResume =
       state.resumeArmed &&
@@ -458,7 +494,7 @@ export class AdvisorRuntime {
     await this.#ctx.session.synthetic({
       sessionID: state.id,
       text,
-      description: `Advisor note (${max})`,
+      description: visible,
       metadata: {
         advisorNote: true,
         advisorSessionID: state.advisorID,
