@@ -151,6 +151,19 @@ describe("transcript cursor", () => {
     expect(batch.ids).toEqual(["m1", "m2"])
   })
 
+  test("hides a command-handled user message from the delta", () => {
+    const cursor = new TranscriptCursor()
+    const batch = cursor.peek(
+      [
+        { id: "m1", type: "user", text: "Advisor: on", metadata: { advisorCommandHandled: true } },
+        { id: "m2", type: "assistant", content: [{ type: "text", text: "answer" }] },
+      ],
+      options,
+    )
+    expect(batch.text).not.toContain("Advisor: on")
+    expect(batch.text).toContain("answer")
+  })
+
   test("detects a rewritten transcript and replays", () => {
     const cursor = new TranscriptCursor()
     cursor.seed([{ id: "a", type: "user", text: "one" }])

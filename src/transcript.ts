@@ -88,6 +88,7 @@ function renderMessage(message: Loose, options: TranscriptOptions, blockLimit: n
   const type = typeof message.type === "string" ? message.type : "unknown"
   if (SKIP_TYPES.has(type)) return undefined
   if (message.metadata?.advisorNote === true) return undefined
+  if (message.metadata?.advisorCommandHandled === true) return undefined
 
   if (type === "user") {
     const text = typeof message.text === "string" ? message.text : ""
