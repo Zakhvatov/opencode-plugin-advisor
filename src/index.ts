@@ -16,6 +16,9 @@ const SEVERITY_DESCRIPTION = `How strongly the primary should weigh this:
 - concern: likely wrong direction or material risk
 - blocker: continuing would clearly break the work`
 
+const COMMAND_HANDLED_INSTRUCTION =
+  "The latest user message is the result of an /advisor command that the plugin already executed. Do not use tools. Reply with exactly the text of that latest user message and nothing else."
+
 export default Plugin.define({
   id: "opencode-plugin-advisor",
 
@@ -91,12 +94,16 @@ export default Plugin.define({
           let text: string
           if (arg === "on") text = await runtime.toggle(sessionID, true)
           else if (arg === "off") text = await runtime.toggle(sessionID, false)
-          else text = `${runtime.status(sessionID)}\n\nUsage: /advisor [status|on|off]`
+          else if (arg === "status") text = runtime.summary(sessionID)
+          else text = `Unknown advisor command "${arg}" · ${runtime.summary(sessionID)}`
 
+          // Never start a model turn for a control command. A synthetic message
+          // renders in the TUI as its `description`, so that is where the
+          // user-visible text goes; `text` stays neutral for the model.
           await ctx.session.synthetic({
             sessionID,
-            text,
-            description: "Advisor",
+            text: "(advisor command result, already shown to the user)",
+            description: text,
             metadata: { advisorNote: true, advisorControl: true },
             resume: false,
           })
@@ -122,7 +129,10 @@ export default Plugin.define({
       else if (arg === "status") result = runtime.status(event.sessionID)
       else result = `Unknown advisor command "${arg}".\n\n${runtime.status(event.sessionID)}`
 
-      event.prompt.text = `[advisor] This command was already handled by the plugin. Do not use tools. Reply with exactly the following text:\n\n${result}`
+      // Keep the stored user message neutral: the "no tools, echo exactly"
+      // rule lives only in the per-run system instruction from the context
+      // hook, so it cannot linger in history as a stale user instruction.
+      event.prompt.text = result
       event.metadata = { ...(event.metadata ?? {}), advisorCommandHandled: true }
     })
 
@@ -147,15 +157,19 @@ export default Plugin.define({
         return
       }
 
-      const handled = Array.isArray(event.messages)
-        ? event.messages.some((message: any) => message?.metadata?.advisorCommandHandled === true)
-        : false
+      // Only the latest user turn counts. The marker is stored on the user
+      // message that triggered the command reply, so scanning the whole
+      // history would strip tools for the rest of the session.
+      const lastUser = Array.isArray(event.messages)
+        ? [...event.messages].reverse().find((message: any) => message?.role === "user")
+        : undefined
+      const handled = lastUser?.metadata?.advisorCommandHandled === true
       if (handled) {
         for (const name of Object.keys(tools)) delete tools[name]
         if (Array.isArray(event.system)) {
           event.system.push({
             type: "text",
-            text: "The user's advisor command was already handled by the plugin. Do not use tools. Reply with exactly the supplied result.",
+            text: COMMAND_HANDLED_INSTRUCTION,
           })
         }
         return
