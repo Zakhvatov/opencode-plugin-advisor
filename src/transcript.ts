@@ -194,11 +194,19 @@ export class TranscriptCursor {
     const ids: string[] = []
     const blocks: string[] = []
     let userCount = 0
+    // A /advisor command reply is a plugin-generated turn, not real work:
+    // drop its user message and the assistant echo that follows it, up to the
+    // next real user message. Ids are still collected so commit advances.
+    let commandTurn = false
 
     for (const message of slice) {
       const id = typeof message.id === "string" ? message.id : undefined
       if (id) ids.push(id)
-      if (message.type === "user") userCount++
+      if (message.type === "user") {
+        commandTurn = message.metadata?.advisorCommandHandled === true
+        if (!commandTurn) userCount++
+      }
+      if (commandTurn) continue
       const rendered = renderMessage(message, options, blockLimit)
       if (rendered) blocks.push(rendered)
     }

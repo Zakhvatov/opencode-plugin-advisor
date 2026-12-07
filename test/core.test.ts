@@ -151,17 +151,23 @@ describe("transcript cursor", () => {
     expect(batch.ids).toEqual(["m1", "m2"])
   })
 
-  test("hides a command-handled user message from the delta", () => {
+  test("hides a command-handled user message and its echo from the delta", () => {
     const cursor = new TranscriptCursor()
-    const batch = cursor.peek(
-      [
-        { id: "m1", type: "user", text: "Advisor: on", metadata: { advisorCommandHandled: true } },
-        { id: "m2", type: "assistant", content: [{ type: "text", text: "answer" }] },
-      ],
-      options,
-    )
+    const messages = [
+      { id: "m0", type: "user", text: "hi" },
+      { id: "m1", type: "user", text: "Advisor: on", metadata: { advisorCommandHandled: true } },
+      { id: "m2", type: "assistant", content: [{ type: "text", text: "Advisor: on echo" }] },
+      { id: "m3", type: "user", text: "real question" },
+      { id: "m4", type: "assistant", content: [{ type: "text", text: "real answer" }] },
+    ]
+    cursor.seed(messages.slice(0, 1))
+    const batch = cursor.peek(messages, options)
     expect(batch.text).not.toContain("Advisor: on")
-    expect(batch.text).toContain("answer")
+    expect(batch.text).not.toContain("echo")
+    expect(batch.text).toContain("real question")
+    expect(batch.text).toContain("real answer")
+    expect(batch.userCount).toBe(1)
+    expect(batch.ids).toEqual(["m1", "m2", "m3", "m4"])
   })
 
   test("detects a rewritten transcript and replays", () => {
